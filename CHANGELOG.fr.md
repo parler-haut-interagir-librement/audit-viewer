@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=4cce7c887c89a16ed9e5d00882e8004f4f2a26c68101b96627ea7a163cb6acf5 -->
+<!-- phil-dev source-sha256=27a789915dc963af6deeb8d3555477ef70f7cf1b130da684264961b8ca35e05a -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,39 @@
 Tous les changements notables de `phil/audit-viewer` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.2.0-alpha - 2026-12-15
+
+### Sécurité
+
+- Chaque ligne de l'historique d'un enregistrement est demandée pour `PHIL_AUDIT_HISTORY` avec son `AuditRow`, et une
+  ligne refusée est retirée, comme sur la page du journal : une `AuditAccessPolicy` qui restreint par site vaut
+  désormais aussi pour l'historique. Le `Subject` de l'enregistrement nomme un type et un identifiant, pas un site, de
+  sorte que dans un journal partagé entre sites, sans locataire courant, l'historique de `order 42` montrait les
+  actions, les acteurs et les champs de la commande 42 de chaque site (audit P-6). Une page d'historique peut contenir
+  moins de lignes que `page_size`; son lien vers la page suivante demeure.
+- Exige `easycorp/easyadmin-bundle` 5.11.2 ou plus récent : la version de sécurité du 2026-12-15 corrige les avis sur
+  les versions jusqu'à la 5.11.1, dont des actions personnalisées et des formulaires imbriqués qui passent outre
+  `setEntityPermission()` ou les voteurs `EA_ACCESS_ENTITY`, la recherche, les filtres et le tri qui lisent des champs
+  restreints, et des fichiers téléversés enregistrés sous une extension exécutable ou HTML. Les 22 avis du 2026-12-15,
+  tous corrigés par la 5.11.2 : `GHSA-6f79-wg5c-74vr` et `GHSA-cvr9-v475-4f6g` (élevés) ; `GHSA-3cr4-466w-9j8g`,
+  `GHSA-3mpj-pg6f-9x92`, `GHSA-56hr-3hgv-4vhj`, `GHSA-5gf3-4xf8-c4gv`, `GHSA-7cqh-6xmc-mc82`, `GHSA-7jxc-c45j-363w`,
+  `GHSA-8g6j-953x-4wh6`, `GHSA-8p36-cxcp-xg24`, `GHSA-f535-mffv-3hgr`, `GHSA-gv25-jrv5-cqj3`, `GHSA-hrrm-67rx-mcwv`,
+  `GHSA-hv2m-4qpv-pj6g`, `GHSA-qgg8-6wx2-m7vw`, `GHSA-rh3m-7xvp-gfxc`, `GHSA-w7f5-c3qg-37r8`, `GHSA-wp2c-2c4w-fhmv` et
+  `GHSA-xhhj-2rrf-xx5c` (moyens) ; `GHSA-2jh6-r7qp-8fg4`, `GHSA-3rf5-v82h-xgqv` et `GHSA-84qg-g3px-fp77` (faibles).
+- Exige `phil/audit-bundle` 0.3.0-alpha, son dernier correctif de sécurité ; les versions antérieures ne sont plus
+  acceptées.
+
+### Ajouté
+
+- `record_reads: true` consigne chaque page qui montre des lignes du journal comme une lecture dans la piste, dans le
+  segment de l'export : le journal avec ses filtres (`read.audit.log`), une ligne (`read.audit.row`) et l'historique
+  d'un enregistrement (`read.audit.history`), avec l'acteur ; sans `AuditTrail`, une telle page est refusée plutôt que
+  montrée sans être consignée.
+
+### Modifié
+
+- Accepte `phil/ddd-bundle` 0.4, la version mineure qu'ouvre sa branche principale, ainsi que 0.3.
 
 ## 0.1.4-alpha - 2026-12-11
 

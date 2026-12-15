@@ -30,7 +30,7 @@ EasyAdmin pages in the dashboard's layout, with nothing outside it.
 | `AuditHistoryActions`: the "History" action of audited entities | Implemented and tested |
 | `AuditViewerVoter`, `AuditViewerAdmin` | Implemented and tested |
 | `AuditAccessPolicy` held on every page and list: rows of the log, segments of the chain, rows of the export | Implemented and tested |
-| `PhilAuditViewerBundle` | Configuration `role`, `export_role`, `history_role`, `access_policy`, `history_action`, `export_segment`, `export_limit`, `page_size`, `timezone` |
+| `PhilAuditViewerBundle` | Configuration `role`, `export_role`, `history_role`, `access_policy`, `history_action`, `export_segment`, `export_limit`, `record_reads`, `page_size`, `timezone` |
 
 ## Documentation
 
@@ -41,7 +41,7 @@ EasyAdmin pages in the dashboard's layout, with nothing outside it.
 - [The history action](doc/history-action.md) — the action on the CRUD pages of audited entities, who sees it, and
   how to turn it off or replace it.
 - [Access and export](doc/access-and-export.md) — the three attributes and their roles, the CSV export, how it is
-  recorded and what it protects against.
+  recorded and what it protects against, and the reads recorded with `record_reads`.
 - [Extension points](doc/extension-points.md) — the access policy that narrows the roles, voters of your own, the
   payload reader, the templates and the translations.
 - [Testing](doc/testing.md) — how the bundle is tested, its fuzz target, and how to run its tests.
@@ -79,7 +79,7 @@ entity implements `Auditable` shows a "History" button to them and to the holder
 
 ## Requirements
 
-PHP 8.5 or later, `phil/audit-bundle` 0.1 on a Doctrine connection, EasyAdmin 5.11, Symfony 8.2 with SecurityBundle,
+PHP 8.5 or later, `phil/audit-bundle` 0.1 on a Doctrine connection, EasyAdmin 5.11.2, Symfony 8.2 with SecurityBundle,
 CSRF protection, the router and the translator, and Twig 3.21.
 
 ## Contributing

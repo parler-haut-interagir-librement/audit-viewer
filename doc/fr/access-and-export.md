@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=ead306d963e1b9f6d81a1a65b5bb689633965661618f0ab630bb43fe8e32287c -->
+<!-- phil-dev source-sha256=d740450e47c64c4e035b4f73fa57921d338846241905bd13bde4794000ab06c1 -->
 # Accès et export
 
 ## Trois attributs
@@ -6,7 +6,7 @@
 | Attribut | Demandé par, avec quoi | Accordé par `AuditViewerVoter` à |
 |---|---|---|
 | `PHIL_AUDIT_VIEW` | chaque page; la page d'une ligne aussi avec l'`AuditRow`, la vérification avec le nom du segment; chaque ligne que le journal liste avec son `AuditRow`, chaque segment que la page de la chaîne liste avec son nom | les titulaires de `role`, `ROLE_AUDIT_VIEWER` par défaut |
-| `PHIL_AUDIT_HISTORY` | l'historique d'un enregistrement, avec son `Subject`; l'action « Historique », avec le `Subject` de l'enregistrement | les titulaires de `history_role` ou de `role` |
+| `PHIL_AUDIT_HISTORY` | l'historique d'un enregistrement, avec son `Subject`, puis chacune de ses lignes avec son `AuditRow`; l'action « Historique », avec le `Subject` de l'enregistrement | les titulaires de `history_role` ou de `role` |
 | `PHIL_AUDIT_EXPORT` | l'export, et son bouton sur le journal; chaque ligne que l'export lit, avec son `AuditRow` | les titulaires de `export_role`, le rôle du lecteur quand il vaut `null` |
 
 Le *voter* demande au gestionnaire de décision d'accès si le jeton détient le rôle : une hiérarchie de rôles
@@ -52,3 +52,23 @@ nommée d'après l'instant (`audit-20261108-110200.csv`), `text/csv` en UTF-8, `
 Une cellule qui commence par `=`, `+`, `-`, `@`, une tabulation, un retour chariot ou un saut de ligne est écrite
 après un `'` : un tableur la lirait comme une formule, et une charge utile écrite par n'importe qui ne doit pas
 s'exécuter à l'ouverture du fichier.
+
+## Lectures consignées
+
+Avec `record_reads: true`, chaque page qui montre des lignes du journal est consignée dans la piste comme une lecture,
+dans le segment `export_segment`, une fois l'accès accordé et avant que la page soit rendue : les auditeurs sont
+audités eux aussi.
+
+| Page | Action | Sujet | Charge utile |
+|---|---|---|---|
+| Le journal | `read.audit.log` | aucun | `rows`, les lignes montrées, et chaque filtre sous la forme `filter_<field>` |
+| Une ligne | `read.audit.row` | `audit.row`, `<segment>:<sequence>` | aucune |
+| L'historique d'un enregistrement | `read.audit.history` | l'enregistrement | `rows`, les lignes montrées |
+
+L'acteur est celui que donne l'`ActorResolver`, ou aucun. Une page refusée, ou des filtres qui ne se lisent pas, ne
+consignent rien ; une page dont la politique d'accès refuse les lignes consigne une lecture de `0` ligne. Les pages de
+la chaîne, qui ne montrent que des empreintes, ne sont pas consignées. Ces lignes sont des lectures au sens de
+`phil/audit-bundle` (`Facts::isRead()`) : le journal les filtre avec `action=read.` et la case du préfixe.
+
+Consigner les lectures demande l'`AuditTrail` du bundle, donc `phil_audit.serializer` : sans lui, une page de lignes
+est refusée par une erreur plutôt que montrée sans être consignée.

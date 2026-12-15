@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phil\AuditViewer\Tests\Unit\Infrastructure;
 
+use LogicException;
 use Override;
 use Phil\AuditBundle\Application\AuditLog;
 use Phil\AuditBundle\Application\AuditTrail;
@@ -210,6 +211,51 @@ final class ControllerTest extends TestCase
         $this->controller(trail: false)->export(new Request(request: ['_token' => 'valid']));
     }
 
+    public function testThePagesOfRowsAreRecordedAsReadsWhenAsked(): void
+    {
+        $this->controller()->log(new Request());
+        $this->controller()->row('orders', 1);
+        $this->controller()->history('order', '42', new Request());
+        self::assertArrayNotHasKey('audit', $this->rows->rows, 'Reads are not recorded unless asked.');
+
+        $controller = $this->controller(reads: true);
+        $controller->log(new Request(['actor' => 'acct-7']));
+        $controller->row('orders', 2);
+        $controller->history('order', '42', new Request());
+        $controller->chain();
+        $controller->verify('orders');
+        $controller->log(new Request(['actor' => 'a@b']));
+
+        $anonymous = $this->controller(actors: false, reads: true);
+        $anonymous->row('orders', 1);
+        $anonymous->log(new Request());
+        $anonymous->history('order', '42', new Request());
+
+        $reads = array_map(static fn (AuditRow $row): array => [...$row->facts->hashLines(), $row->payload], array_values($this->rows->rows['audit']));
+        self::assertSame([
+            ['read.audit.log', 'acct-1', '', '', '', '{"filter_actor":"acct-7","rows":2}'],
+            ['read.audit.row', 'acct-1', 'audit.row', 'orders:2', '', '[]'],
+            ['read.audit.history', 'acct-1', 'order', '42', '', '{"rows":2}'],
+            ['read.audit.row', '', 'audit.row', 'orders:1', '', '[]'],
+            ['read.audit.log', '', '', '', '', '{"rows":2}'],
+            ['read.audit.history', '', 'order', '42', '', '{"rows":2}'],
+        ], $reads, 'The chain pages show hashes only, and filters that do not read show no row.');
+        self::assertTrue($this->rows->rows['audit'][1]->facts->isRead());
+
+        try {
+            $this->controller(trail: false, reads: true)->row('orders', 1);
+            self::fail('A row was shown unrecorded.');
+        } catch (LogicException $logicException) {
+            self::assertSame('phil_audit_viewer.record_reads records through the AuditTrail: set phil_audit.serializer too.', $logicException->getMessage());
+        }
+
+        $this->grants->granted = [AuditViewerVoter::VIEW];
+        $this->grants->policy = static fn (mixed $attribute, mixed $subject): bool => !$subject instanceof AuditRow;
+
+        $controller->log(new Request());
+        self::assertSame('{"rows":0}', $this->rows->head('audit')?->payload, 'A page whose rows the policy refuses read none.');
+    }
+
     public function testAPolicyThatNarrowsByRowOrBySiteHoldsOnEveryList(): void
     {
         $sites = new AuditTrail($this->rows, $this->serializer(), $this->clock, siteSegments: true);
@@ -237,19 +283,31 @@ final class ControllerTest extends TestCase
         self::assertCount(2, $lines, "The header and acme's row: zeta's is refused, and the limit of two rows read is reached.");
         self::assertStringContainsString(\sprintf(',%s,1,', $acme->segment), $lines[1]);
         self::assertSame([[AuditViewerVoter::EXPORT, null], [AuditViewerVoter::EXPORT, $zeta], [AuditViewerVoter::EXPORT, $acme]], $this->grants->asked, 'The export as a whole, then each row it reads, no more than the limit.');
+
+        $this->grants->granted = [AuditViewerVoter::HISTORY];
+        $this->grants->policy = static fn (mixed $attribute, mixed $subject): bool => !$subject instanceof AuditRow || \in_array($subject->facts->tenant, [null, 'acme'], true);
+
+        $this->clock->modify('+1 minute');
+        $paidAtZeta = $sites->record('orders', ['from' => 'zeta'], Facts::of('order.paid', 'acct-9', Subject::of('order', '42'), 'zeta'));
+        $this->clock->modify('+1 minute');
+        $sites->record('orders', ['from' => 'acme'], Facts::of('order.paid', 'acct-7', Subject::of('order', '42'), 'acme'));
+        $this->grants->asked = [];
+        $after = $this->rows->rows['orders'][2]->instant().'~orders~2';
+        self::assertSame(\sprintf('history|history only|order 42|%s#2|last|fields:from=acme|tz:America/Toronto', $acme->segment), $controller->history('order', '42', new Request(['cursor' => $after]))->getContent(), "Zeta's order 42 shares the type and id, not the site: its row is left out.");
+        self::assertContains([AuditViewerVoter::HISTORY, $paidAtZeta], $this->grants->asked, 'Each row of the history is asked for with itself.');
     }
 
-    private function controller(bool $trail = true, bool $actors = true, bool $payloads = true): AuditViewerController
+    private function controller(bool $trail = true, bool $actors = true, bool $payloads = true, bool $reads = false): AuditViewerController
     {
         $twig = new Environment(new ArrayLoader([
             '@PhilAuditViewer/log.html.twig' => 'log|{% if page %}{{ page.rows|map(r => r.segment ~ "#" ~ r.sequence)|join(",") }}|{{ page.next ? "next" : "last" }}{% if page.rows and page.rows|keys != range(0, page.rows|length - 1) %}|NOT-A-LIST{% endif %}{% else %}none{% endif %}|errors:{{ filters.errors|join(",") }}|tz:{{ timezone }}|export:{{ exportable ? "yes" : "no" }}|csrf:{{ csrf_id }}',
             '@PhilAuditViewer/row.html.twig' => 'row|{{ row.segment }}#{{ row.sequence }}|fields:{% if fields is null %}none{% else %}{% for k, v in fields %}{{ k }}={{ v }}{% endfor %}{% endif %}|tz:{{ timezone }}',
-            '@PhilAuditViewer/history.html.twig' => 'history|{{ viewer ? "viewer" : "history only" }}|{{ subject.type }} {{ subject.id }}|{{ page.rows|map(r => r.segment ~ "#" ~ r.sequence)|join(",") }}|{{ page.next ? "next" : "last" }}|fields:{{ fields|map(f => f is null ? "-" : f|map((v, k) => k ~ "=" ~ v)|join(","))|join(";") }}|tz:{{ timezone }}',
+            '@PhilAuditViewer/history.html.twig' => 'history|{{ viewer ? "viewer" : "history only" }}|{{ subject.type }} {{ subject.id }}|{{ page.rows|map(r => r.segment ~ "#" ~ r.sequence)|join(",") }}{% if page.rows and page.rows|keys != range(0, page.rows|length - 1) %}|NOT-A-LIST{% endif %}|{{ page.next ? "next" : "last" }}|fields:{{ fields|map(f => f is null ? "-" : f|map((v, k) => k ~ "=" ~ v)|join(","))|join(";") }}|tz:{{ timezone }}',
             '@PhilAuditViewer/chain.html.twig' => 'chain|{% for site, segments in sites %}[{{ site }}]{{ segments|map(s => s.segment ~ ":" ~ s.state().value)|join(",") }}{% endfor %}|tz:{{ timezone }}',
             '@PhilAuditViewer/segment.html.twig' => 'segment|{{ status.segment }}:{{ status.state().value }}|head:{{ status.head.sequence }}|tz:{{ timezone }}',
         ]), ['strict_variables' => true]);
 
-        return new AuditViewerController(
+        $arguments = [
             $twig,
             new AuditLog(new ScanningAuditLogReader($this->rows)),
             new ChainStatus($this->rows, new TrailVerification($this->rows)),
@@ -276,7 +334,10 @@ final class ControllerTest extends TestCase
                     return json_decode($row->payload, true, flags: \JSON_THROW_ON_ERROR);
                 }
             } : null,
-        );
+        ];
+
+        // Without the argument, the controller's default: reads are not recorded.
+        return $reads ? new AuditViewerController(...$arguments, recordReads: true) : new AuditViewerController(...$arguments);
     }
 
     private function serializer(): CanonicalSerializer
